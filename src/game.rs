@@ -144,6 +144,7 @@ impl Game {
         }
         if self.winner.is_some() { return; }
         if !self.demo {
+            #[cfg(not(target_arch = "wasm32"))]
             if is_key_pressed(KeyCode::A) { self.ai_right = !self.ai_right; }
             if is_key_pressed(KeyCode::P) { self.paused = !self.paused; }
             if self.paused { return; }
@@ -232,16 +233,18 @@ impl Game {
     fn touch_paddle_targets(&self) -> [Option<f32>; 2] {
         let mut targets = [None, None];
         let scale = f32::min(screen_width() / WIDTH, screen_height() / HEIGHT);
-        let dest_w = WIDTH * scale;
-        let dest_h = HEIGHT * scale;
-        let origin_x = (screen_width() - dest_w) * 0.5;
-        let origin_y = (screen_height() - dest_h) * 0.5;
+        let origin_y = (screen_height() - HEIGHT * scale) * 0.5;
         for t in touches() {
             if t.phase == TouchPhase::Ended || t.phase == TouchPhase::Cancelled { continue; }
-            let gx = (t.position.x - origin_x) / scale;
-            let gy = (t.position.y - origin_y) / scale;
-            if gx < 0.0 || gx > WIDTH || gy < 0.0 || gy > HEIGHT { continue; }
-            let side = if gx < WIDTH / 2.0 { 0 } else { 1 };
+            let gy = ((t.position.y - origin_y) / scale).clamp(0.0, HEIGHT);
+            #[cfg(target_arch = "wasm32")]
+            let side = 0; // single player: any touch steers the left paddle, fingers stay off it
+            #[cfg(not(target_arch = "wasm32"))]
+            let side = {
+                let gx = (t.position.x - (screen_width() - WIDTH * scale) * 0.5) / scale;
+                if !(0.0..=WIDTH).contains(&gx) { continue; }
+                if gx < WIDTH / 2.0 { 0 } else { 1 }
+            };
             targets[side] = Some((gy - PADDLE_H / 2.0).clamp(0.0, HEIGHT - PADDLE_H));
         }
         targets

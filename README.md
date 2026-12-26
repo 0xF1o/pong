@@ -22,11 +22,10 @@ The game boots into a **demo mode** (AI vs AI). Press `SPACE` or `ENTER` to star
 
 ## Touch / phone controls (web build)
 
-In the browser the same game runs with touch input:
+The web build is single player (the right paddle is always AI), so your finger never covers your own paddle:
 
 - **Tap or press `SPACE`** to start (demo) / restart.
-- **Drag on the left half** of the screen to move the left (player) paddle.
-- **Drag on the right half** to play the right paddle yourself; when no finger is on the right half, the right paddle is AI-controlled.
+- **Drag anywhere on the screen** (e.g. with your right thumb on the right side) to move the left (player) paddle.
 
 The demo exits on any tap. The game letterboxes to fit the screen and is meant for landscape play.
 

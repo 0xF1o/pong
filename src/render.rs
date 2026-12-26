@@ -224,10 +224,11 @@ fn draw_powerups(game: &Game) {
 }
 
 fn draw_hud(game: &Game) {
-    draw_centered(
-        "P1: drag left half (or W/S)      P2: drag right half (or UP/DOWN)      [A] AI      [P] pause      [SPACE] restart",
-        HEIGHT - 18.0, 15, GRAY,
-    );
+    #[cfg(target_arch = "wasm32")]
+    let controls = "P1: drag anywhere (or W/S)      P2: AI      [P] pause      [SPACE] restart";
+    #[cfg(not(target_arch = "wasm32"))]
+    let controls = "P1: drag left half (or W/S)      P2: drag right half (or UP/DOWN)      [A] AI      [P] pause      [SPACE] restart";
+    draw_centered(controls, HEIGHT - 18.0, 15, GRAY);
     if game.ai_right { draw_centered("AI", 96.0, 18, P2_COLOR); }
     draw_centered("Break blocks to reveal powerups     2x 3x 4x 6x split     NOVA     + speed     - slow     gate segments breakable", HEIGHT - 38.0, 12, Color::new(0.7, 0.85, 0.7, 1.0));
 }
