@@ -27,11 +27,17 @@ const GATE_GAP_SPEED: f32 = 90.0;
 
 pub const POWERUP_RADIUS: f32 = 18.0;
 const POWERUP_LIFE: f32 = 10.0;
-const POWERUP_SPAWN_MIN: f32 = 3.0;
-const POWERUP_SPAWN_MAX: f32 = 5.5;
 const MAX_ACTIVE_POWERUPS: usize = 5;
 const MAX_BALLS: usize = 16;
 const MIN_BALL_SPEED: f32 = 160.0;
+pub const BLOCK_R: f32 = 17.0;
+const BLOCK_LIFE: f32 = 16.0;
+const BLOCK_SPAWN_MIN: f32 = 4.0;
+const BLOCK_SPAWN_MAX: f32 = 7.0;
+const MAX_ACTIVE_BLOCKS: usize = 3;
+const GATE_RESPAWN_TIME: f32 = 2.5;
+pub const SEG_H: f32 = 18.0;
+pub const SEG_COUNT: usize = 34;
 
 pub const LEFT_X: f32 = 28.0;
 pub const RIGHT_X: f32 = WIDTH - 28.0 - PADDLE_W;
@@ -61,36 +67,12 @@ pub struct Powerup {
     pub life: f32,
 }
 
-fn collide_rect(x0: f32, y0: f32, x1: f32, y1: f32, pos: &mut Vec2, vel: &mut Vec2) {
-    let cx = pos.x.clamp(x0, x1);
-    let cy = pos.y.clamp(y0, y1);
-    let dx = pos.x - cx;
-    let dy = pos.y - cy;
-    let dist_sq = dx * dx + dy * dy;
-    if dist_sq >= BALL_R * BALL_R { return; }
-    let dist = dist_sq.sqrt();
-    if dist > 0.0001 {
-        let nx = dx / dist;
-        let ny = dy / dist;
-        let dot = vel.x * nx + vel.y * ny;
-        if dot < 0.0 {
-            vel.x -= 2.0 * dot * nx;
-            vel.y -= 2.0 * dot * ny;
-        }
-        let overlap = BALL_R - dist;
-        pos.x += nx * overlap;
-        pos.y += ny * overlap;
-    } else {
-        let pen_left = pos.x - x0;
-        let pen_right = x1 - pos.x;
-        let pen_top = pos.y - y0;
-        let pen_bottom = y1 - pos.y;
-        let min_pen = pen_left.min(pen_right).min(pen_top).min(pen_bottom);
-        if min_pen == pen_left { pos.x = x0 - BALL_R; vel.x = -vel.x.abs(); }
-        else if min_pen == pen_right { pos.x = x1 + BALL_R; vel.x = vel.x.abs(); }
-        else if min_pen == pen_top { pos.y = y0 - BALL_R; vel.y = -vel.y.abs(); }
-        else { pos.y = y1 + BALL_R; vel.y = vel.y.abs(); }
-    }
+#[derive(Clone)]
+pub struct Block {
+    pub x: f32,
+    pub y: f32,
+    pub kind: PowerupType,
+    pub life: f32,
 }
 
 pub struct Game {
@@ -108,7 +90,9 @@ pub struct Game {
     pub gap_y: f32,
     gap_vy: f32,
     pub powerups: Vec<Powerup>,
-    powerup_timer: f32,
+    pub blocks: Vec<Block>,
+    block_timer: f32,
+    pub broken_gate_segments: Vec<(usize, f32)>,
     elapsed: f32,
 }
 
@@ -129,7 +113,9 @@ impl Game {
             gap_y: HEIGHT / 2.0,
             gap_vy: GATE_GAP_SPEED,
             powerups: Vec::new(),
-            powerup_timer: 0.0,
+            blocks: Vec::new(),
+            block_timer: 1.5,
+            broken_gate_segments: Vec::new(),
             elapsed: 0.0,
         };
         game.reset();
@@ -166,7 +152,9 @@ impl Game {
         self.serve_toward_right = rand::gen_range(0.0, 1.0) > 0.5;
         self.balls = Vec::new();
         self.powerups = Vec::new();
-        self.powerup_timer = 2.0;
+        self.blocks = Vec::new();
+        self.block_timer = 2.0;
+        self.broken_gate_segments = Vec::new();
         self.elapsed = 0.0;
         self.gap_y = HEIGHT / 2.0;
         self.gap_vy = GATE_GAP_SPEED;
@@ -185,6 +173,7 @@ impl Game {
         self.elapsed += dt;
         self.update_paddles(dt);
         self.update_gate(dt);
+        self.update_blocks(dt);
         self.update_powerups(dt);
         if self.serve_timer > 0.0 {
             self.serve_timer -= dt;
@@ -273,16 +262,31 @@ impl Game {
         else if self.gap_y > max { self.gap_y = max; self.gap_vy = -self.gap_vy.abs(); }
     }
 
-    fn resolve_gate(&self, pos: &mut Vec2, vel: &mut Vec2) {
+    fn resolve_gate(&mut self, pos: &mut Vec2, _vel: &mut Vec2) {
+        let now = self.elapsed;
+        self.broken_gate_segments.retain(|&(_, respawn)| respawn > now);
+        let half = GATE_GAP_H / 2.0;
+        let gap_top = self.gap_y - half;
+        let gap_bottom = self.gap_y + half;
         let gx0 = GATE_X - GATE_THICK / 2.0;
         let gx1 = GATE_X + GATE_THICK / 2.0;
-        let gap_top = self.gap_y - GATE_GAP_H / 2.0;
-        let gap_bottom = self.gap_y + GATE_GAP_H / 2.0;
-        if gap_top > 0.0 {
-            collide_rect(gx0, 0.0, gx1, gap_top, pos, vel);
-        }
-        if gap_bottom < HEIGHT {
-            collide_rect(gx0, gap_bottom, gx1, HEIGHT, pos, vel);
+        for i in 0..SEG_COUNT {
+            let y0 = i as f32 * SEG_H;
+            let y1 = y0 + SEG_H;
+            if y1 <= gap_top || y0 >= gap_bottom {
+                // solid segment (not in the gap)
+            } else {
+                continue; // open gap
+            }
+            if self.broken_gate_segments.iter().any(|&(j, _)| j == i) { continue; }
+            let cx = pos.x.clamp(gx0, gx1);
+            let cy = pos.y.clamp(y0, y1);
+            let dx = pos.x - cx;
+            let dy = pos.y - cy;
+            let dist_sq = dx * dx + dy * dy;
+            if dist_sq >= BALL_R * BALL_R { continue; }
+            // hit — smashes the segment; the ball passes through
+            self.broken_gate_segments.push((i, now + GATE_RESPAWN_TIME));
         }
     }
 
@@ -295,6 +299,7 @@ impl Game {
             if self.balls.is_empty() { break; }
             self.move_all_balls_once(sub_dt);
         }
+        self.check_blocks();
         self.check_powerups();
     }
 
@@ -362,8 +367,8 @@ impl Game {
     fn paddle_return_dir(&self, side: usize, hit: f32, pos: Vec2) -> Vec2 {
         if self.ai_active(side) {
             // hunt the ball multipliers: aim the return shot at an active powerup
-            if let Some(p) = self.nearest_powerup(pos).filter(|_| rand::gen_range(0.0, 1.0) < POWERUP_AIM_CHANCE) {
-                let delta = vec2(p.x, p.y) - pos;
+            if let Some(target) = self.nearest_aim_target(pos).filter(|_| rand::gen_range(0.0, 1.0) < POWERUP_AIM_CHANCE) {
+                let delta = target - pos;
                 let ang = delta.y.atan2(delta.x);
                 return vec2(ang.cos(), ang.sin());
             }
@@ -385,12 +390,26 @@ impl Game {
         vec2(ang.cos(), ang.sin())
     }
 
-    fn nearest_powerup(&self, pos: Vec2) -> Option<&Powerup> {
-        let bias = |p: &&Powerup| {
-            let score = (vec2(p.x, p.y) - pos).length_squared();
-            if matches!(p.kind, PowerupType::Split2 | PowerupType::Split3 | PowerupType::Split4 | PowerupType::Split6 | PowerupType::Nova) { score } else { score + 1.0e6 }
+    fn nearest_aim_target(&self, pos: Vec2) -> Option<Vec2> {
+        let mut best: Option<(f32, Vec2)> = None;
+        let multiplier_bias = |kind: PowerupType| {
+            if matches!(kind, PowerupType::Split2 | PowerupType::Split3 | PowerupType::Split4 | PowerupType::Split6 | PowerupType::Nova) { 0.0 } else { 1.0e6 }
         };
-        self.powerups.iter().min_by(|a, b| bias(a).partial_cmp(&bias(b)).unwrap_or(std::cmp::Ordering::Equal))
+        for b in &self.blocks {
+            let d = (vec2(b.x, b.y) - pos).length_squared();
+            let score = d + multiplier_bias(b.kind);
+            if best.as_ref().is_none_or(|(s, _)| score < *s) {
+                best = Some((score, vec2(b.x, b.y)));
+            }
+        }
+        for p in &self.powerups {
+            let d = (vec2(p.x, p.y) - pos).length_squared();
+            let score = d + multiplier_bias(p.kind);
+            if best.as_ref().is_none_or(|(s, _)| score < *s) {
+                best = Some((score, vec2(p.x, p.y)));
+            }
+        }
+        best.map(|(_, v)| v)
     }
 
     fn score_goal(&mut self, winner_idx: usize) {
@@ -417,18 +436,37 @@ impl Game {
     fn update_powerups(&mut self, dt: f32) {
         for p in &mut self.powerups { p.life -= dt; }
         self.powerups.retain(|p| p.life > 0.0);
-        self.powerup_timer -= dt;
-        if self.powerup_timer <= 0.0 {
-            if self.powerups.len() < MAX_ACTIVE_POWERUPS
+    }
+
+    fn update_blocks(&mut self, dt: f32) {
+        for b in &mut self.blocks { b.life -= dt; }
+        self.blocks.retain(|b| b.life > 0.0);
+        self.block_timer -= dt;
+        if self.block_timer <= 0.0 {
+            if self.blocks.len() < MAX_ACTIVE_BLOCKS
                 && self.balls.iter().any(|b| b.vel.length() > 0.0)
             {
-                self.powerups.push(Self::spawn_powerup());
+                self.blocks.push(Self::spawn_block());
             }
-            self.powerup_timer = rand::gen_range(POWERUP_SPAWN_MIN, POWERUP_SPAWN_MAX);
+            self.block_timer = rand::gen_range(BLOCK_SPAWN_MIN, BLOCK_SPAWN_MAX);
         }
     }
 
-    fn spawn_powerup() -> Powerup {
+    fn spawn_block() -> Block {
+        let x = if rand::gen_range(0.0, 1.0) < 0.5 {
+            rand::gen_range(90.0, GATE_X - 90.0)
+        } else {
+            rand::gen_range(GATE_X + 90.0, WIDTH - 90.0)
+        };
+        Block {
+            x,
+            y: rand::gen_range(ZONE_TOP, ZONE_BOTTOM),
+            kind: Self::random_block_kind(),
+            life: BLOCK_LIFE,
+        }
+    }
+
+    fn random_block_kind() -> PowerupType {
         let kinds = [
             (PowerupType::Split2, 3usize),
             (PowerupType::Split3, 3),
@@ -445,11 +483,26 @@ impl Game {
             if r < *w { kind = *k; break; }
             r -= *w;
         }
-        Powerup {
-            x: rand::gen_range(WIDTH * 0.2, WIDTH * 0.8),
-            y: rand::gen_range(ZONE_TOP, ZONE_BOTTOM),
-            kind,
-            life: POWERUP_LIFE,
+        kind
+    }
+
+    fn check_blocks(&mut self) {
+        if self.blocks.is_empty() || self.balls.is_empty() { return; }
+        let mut i = 0;
+        while i < self.blocks.len() {
+            let b = self.blocks[i].clone();
+            let mut hit = false;
+            for ball in &self.balls {
+                let d = (ball.pos - vec2(b.x, b.y)).length();
+                if d < BALL_R + BLOCK_R { hit = true; break; }
+            }
+            if hit {
+                self.blocks.remove(i);
+                self.powerups.push(Powerup { x: b.x, y: b.y, kind: b.kind, life: POWERUP_LIFE });
+                if self.powerups.len() > MAX_ACTIVE_POWERUPS { self.powerups.remove(0); }
+                continue;
+            }
+            i += 1;
         }
     }
 
@@ -594,12 +647,24 @@ mod tests {
     }
 
     #[test]
-    fn spawn_powerup_stays_in_field() {
+    fn spawn_block_stays_in_a_half_and_carries_a_kind() {
         for _ in 0..50 {
-            let p = Game::spawn_powerup();
-            assert!(p.x >= WIDTH * 0.2 && p.x <= WIDTH * 0.8, "x={}", p.x);
-            assert!(p.y >= ZONE_TOP && p.y <= ZONE_BOTTOM, "y={}", p.y);
+            let b = Game::spawn_block();
+            assert!((90.0..GATE_X - 90.0).contains(&b.x) || (GATE_X + 90.0..WIDTH - 90.0).contains(&b.x), "x={}", b.x);
+            assert!(b.y >= ZONE_TOP && b.y <= ZONE_BOTTOM, "y={}", b.y);
+            assert!(b.life > 0.0);
         }
+    }
+
+    #[test]
+    fn check_blocks_breaks_block_and_reveals_powerup() {
+        let mut game = Game::new();
+        game.blocks = vec![Block { x: 200.0, y: 300.0, kind: PowerupType::Split3, life: 5.0 }];
+        game.balls = vec![Ball { pos: vec2(200.0, 300.0), vel: vec2(100.0, 0.0) }];
+        game.check_blocks();
+        assert!(game.blocks.is_empty(), "block should break");
+        assert_eq!(game.powerups.len(), 1, "powerup should be revealed");
+        assert_eq!(game.powerups[0].kind, PowerupType::Split3);
     }
 
     #[test]
@@ -628,15 +693,24 @@ mod tests {
     }
 
     #[test]
-    fn nearest_powerup_prefers_multiplier_over_closer_speedup() {
+    fn nearest_aim_target_prefers_multiplier_over_closer_speedup() {
         let mut game = Game::new();
         game.powerups = vec![
             Powerup { x: 120.0, y: 300.0, kind: PowerupType::SpeedUp, life: 5.0 },
             Powerup { x: 500.0, y: 300.0, kind: PowerupType::Split4, life: 5.0 },
             Powerup { x: 700.0, y: 300.0, kind: PowerupType::Split6, life: 5.0 },
         ];
-        let found = game.nearest_powerup(vec2(40.0, 300.0)).unwrap();
-        assert_eq!(found.kind, PowerupType::Split4, "nearest multiplier wins even though a speedup is closer");
+        let found = game.nearest_aim_target(vec2(40.0, 300.0)).unwrap();
+        assert!((found - vec2(500.0, 300.0)).length() < 0.01, "nearest multiplier wins even though a speedup is closer");
+    }
+
+    #[test]
+    fn nearest_aim_target_prefers_multiplier_block_over_closer_speedup() {
+        let mut game = Game::new();
+        game.blocks = vec![Block { x: 500.0, y: 300.0, kind: PowerupType::Split4, life: 5.0 }];
+        game.powerups = vec![Powerup { x: 100.0, y: 300.0, kind: PowerupType::SpeedUp, life: 5.0 }];
+        let found = game.nearest_aim_target(vec2(40.0, 300.0)).unwrap();
+        assert!((found - vec2(500.0, 300.0)).length() < 0.01, "multiplier block beats closer speedup powerup");
     }
 
     #[test]
@@ -650,13 +724,30 @@ mod tests {
     }
 
     #[test]
-    fn gate_collision_reflects_ball_on_face() {
+    fn gate_smashes_segment_on_hit() {
         let mut game = Game::new();
         game.gap_y = 300.0; // gap spans [225, 375]
         let mut pos = vec2(GATE_X - 14.0, 100.0); // left of gate, top segment
         let mut vel = vec2(100.0, 0.0);
         game.resolve_gate(&mut pos, &mut vel);
-        assert!(vel.x < 0.0, "ball should reflect off the gate face");
+        assert!(vel.x > 0.0, "ball should pass through the broken segment");
+        assert!(!game.broken_gate_segments.is_empty(), "segment should be broken");
+    }
+
+    #[test]
+    fn broken_segment_respawns_after_delay() {
+        let mut game = Game::new();
+        game.gap_y = 300.0;
+        let mut pos = vec2(GATE_X - 14.0, 100.0);
+        let mut vel = vec2(100.0, 0.0);
+        game.resolve_gate(&mut pos, &mut vel);
+        assert_eq!(game.broken_gate_segments.len(), 1);
+        // ball moved past the gate; gap is unchanged; expired segment must solidify
+        game.elapsed = GATE_RESPAWN_TIME + 0.1;
+        let mut pos2 = vec2(GATE_X, 300.0);
+        let mut vel2 = vec2(100.0, 0.0);
+        game.resolve_gate(&mut pos2, &mut vel2);
+        assert!(game.broken_gate_segments.is_empty(), "expired segments should re-solidify");
     }
 
     #[test]

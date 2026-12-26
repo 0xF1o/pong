@@ -1,4 +1,4 @@
-use crate::game::{Game, PowerupType, BALL_R, HEIGHT, LEFT_X, MAX_BOUNCE_ANGLE, PADDLE_H, PADDLE_W, POWERUP_RADIUS, RIGHT_X, WIDTH, WIN_SCORE, GATE_X, GATE_THICK, GATE_GAP_H};
+use crate::game::{Game, PowerupType, BALL_R, HEIGHT, LEFT_X, MAX_BOUNCE_ANGLE, PADDLE_H, PADDLE_W, POWERUP_RADIUS, RIGHT_X, WIDTH, WIN_SCORE, GATE_X, GATE_THICK, GATE_GAP_H, SEG_H, SEG_COUNT, BLOCK_R};
 use macroquad::prelude::*;
 use std::sync::OnceLock;
 
@@ -49,6 +49,7 @@ fn draw_world(game: &Game) {
     draw_score(game);
     draw_paddles(game);
     draw_gate(game);
+    draw_blocks(game);
     draw_powerups(game);
     draw_balls(game);
     if game.demo {
@@ -154,23 +155,48 @@ fn draw_gate(game: &Game) {
     let gap_top = game.gap_y - half;
     let gap_bottom = game.gap_y + half;
     let gx0 = GATE_X - GATE_THICK / 2.0;
-    let seg_h: f32 = 18.0;
-    let seg_gap: f32 = 3.0;
-    let mut y = 2.0;
-    while y < gap_top - 2.0 {
-        let h = seg_h.min(gap_top - y);
-        draw_rectangle(gx0, y, GATE_THICK, h - seg_gap, GATE_COLOR);
-        y += seg_h;
-    }
-    let mut y = gap_bottom + 2.0;
-    while y < HEIGHT - 2.0 {
-        let h = seg_h.min(HEIGHT - y);
-        draw_rectangle(gx0, y, GATE_THICK, h - seg_gap, GATE_COLOR);
-        y += seg_h;
+    let amber = Color::new(1.0, 0.85, 0.3, 0.9);
+    for i in 0..SEG_COUNT {
+        let y0 = i as f32 * SEG_H;
+        let y1 = y0 + SEG_H;
+        if y1 <= gap_top || y0 >= gap_bottom {
+            // solid segment (not in the gap)
+        } else {
+            continue; // open gap
+        }
+        let broken = game.broken_gate_segments.iter().any(|(j, _)| *j == i);
+        if broken {
+            draw_rectangle_lines(gx0, y0, GATE_THICK, SEG_H - 3.0, 2.0, Color::new(0.3, 0.8, 0.85, 0.25));
+            continue;
+        }
+        draw_rectangle(gx0, y0, GATE_THICK, SEG_H - 3.0, GATE_COLOR);
     }
     // gap edge markers
-    draw_rectangle(gx0 - 5.0, gap_top, 3.0, gap_bottom - gap_top, Color::new(1.0, 0.85, 0.3, 0.9));
-    draw_rectangle(gx0 + GATE_THICK + 2.0, gap_top, 3.0, gap_bottom - gap_top, Color::new(1.0, 0.85, 0.3, 0.9));
+    draw_rectangle(gx0 - 5.0, gap_top, 3.0, gap_bottom - gap_top, amber);
+    draw_rectangle(gx0 + GATE_THICK + 2.0, gap_top, 3.0, gap_bottom - gap_top, amber);
+}
+
+fn draw_blocks(game: &Game) {
+    for b in &game.blocks {
+        let half = BLOCK_R;
+        draw_rectangle(b.x - half, b.y - half, BLOCK_R * 2.0, BLOCK_R * 2.0, Color::new(0.35, 0.28, 0.55, 0.9));
+        draw_rectangle_lines(b.x - half, b.y - half, BLOCK_R * 2.0, BLOCK_R * 2.0, 3.0, Color::new(0.95, 0.75, 0.30, 1.0));
+        let label = powerup_label(b.kind);
+        let dims = measure_text(label, None, 14, 1.0);
+        draw_text(label, b.x - dims.width / 2.0, b.y + 5.0, 14.0, WHITE);
+    }
+}
+
+fn powerup_label(kind: PowerupType) -> &'static str {
+    match kind {
+        PowerupType::Split2 => "2x",
+        PowerupType::Split3 => "3x",
+        PowerupType::Split4 => "4x",
+        PowerupType::Split6 => "6x",
+        PowerupType::Nova => "ALL",
+        PowerupType::SpeedUp => "+",
+        PowerupType::SlowDown => "-",
+    }
 }
 
 fn draw_balls(game: &Game) {
@@ -181,15 +207,16 @@ fn draw_balls(game: &Game) {
 
 fn draw_powerups(game: &Game) {
     for p in &game.powerups {
-        let (color, label) = match p.kind {
-            PowerupType::Split2 => (Color::new(0.2, 0.9, 0.5, 1.0), "2x"),
-            PowerupType::Split3 => (Color::new(1.0, 0.8, 0.2, 1.0), "3x"),
-            PowerupType::Split4 => (Color::new(0.95, 0.4, 0.9, 1.0), "4x"),
-            PowerupType::Split6 => (Color::new(0.95, 0.25, 0.25, 1.0), "6x"),
-            PowerupType::Nova => (Color::new(0.55, 0.55, 1.0, 1.0), "ALL"),
-            PowerupType::SpeedUp => (Color::new(1.0, 0.55, 0.1, 1.0), "+"),
-            PowerupType::SlowDown => (Color::new(0.4, 0.75, 1.0, 1.0), "-"),
+        let color = match p.kind {
+            PowerupType::Split2 => Color::new(0.2, 0.9, 0.5, 1.0),
+            PowerupType::Split3 => Color::new(1.0, 0.8, 0.2, 1.0),
+            PowerupType::Split4 => Color::new(0.95, 0.4, 0.9, 1.0),
+            PowerupType::Split6 => Color::new(0.95, 0.25, 0.25, 1.0),
+            PowerupType::Nova => Color::new(0.55, 0.55, 1.0, 1.0),
+            PowerupType::SpeedUp => Color::new(1.0, 0.55, 0.1, 1.0),
+            PowerupType::SlowDown => Color::new(0.4, 0.75, 1.0, 1.0),
         };
+        let label = powerup_label(p.kind);
         draw_circle(p.x, p.y, POWERUP_RADIUS, color);
         draw_circle_lines(p.x, p.y, POWERUP_RADIUS, 2.0, WHITE);
         let dims = measure_text(label, None, 16, 1.0);
@@ -203,7 +230,7 @@ fn draw_hud(game: &Game) {
         HEIGHT - 18.0, 15, GRAY,
     );
     if game.ai_right { draw_centered("AI", 96.0, 18, P2_COLOR); }
-    draw_centered("2x 3x 4x 6x split     NOVA: every ball     + speed     - slow", HEIGHT - 38.0, 12, Color::new(0.7, 0.85, 0.7, 1.0));
+    draw_centered("Break blocks to reveal powerups     2x 3x 4x 6x split     NOVA     + speed     - slow     gate segments breakable", HEIGHT - 38.0, 12, Color::new(0.7, 0.85, 0.7, 1.0));
 }
 
 fn draw_demo_overlay() {
