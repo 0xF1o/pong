@@ -261,23 +261,15 @@ impl Game {
             self.update_ai(1, dt, 1.0);
         } else {
             let touch = self.touch_paddle_targets();
-            if let Some(y) = touch[0] {
-                // smooth follow of a finger drag (left half of the screen)
-                let diff = y - self.left_y;
-                let max_step = PADDLE_SPEED * 1.4 * dt;
-                self.left_y += diff.signum() * max_step.min(diff.abs());
-            } else if mouse_delta_position().length_squared() > 0.0 || is_mouse_button_down(MouseButton::Left) {
+            if let Some(y) = touch[0] { self.left_y = y; }
+            else if mouse_delta_position().length_squared() > 0.0 || is_mouse_button_down(MouseButton::Left) {
                 self.left_y = Self::paddle_y_from_screen_y(mouse_position().1);
             } else {
                 if is_key_down(KeyCode::W) { self.left_y -= PADDLE_SPEED * dt; }
                 if is_key_down(KeyCode::S) { self.left_y += PADDLE_SPEED * dt; }
             }
-            if let Some(y) = touch[1] {
-                // right paddle follows a right-half finger (2-player on one phone)
-                let diff = y - self.right_y;
-                let max_step = PADDLE_SPEED * 1.4 * dt;
-                self.right_y += diff.signum() * max_step.min(diff.abs());
-            } else if self.ai_right {
+            if let Some(y) = touch[1] { self.right_y = y; }
+            else if self.ai_right {
                 self.update_ai(1, dt, 5.0);
             } else {
                 if is_key_down(KeyCode::Up) { self.right_y -= PADDLE_SPEED * dt; }
