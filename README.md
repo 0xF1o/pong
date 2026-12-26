@@ -33,7 +33,7 @@ The demo exits on any tap. The game letterboxes to fit the screen and is meant f
 First to 5 points wins. The ball speeds up 8% on every paddle hit (capped at 950 px/s) — and the AI
 (enabled by default) sometimes throws a trickshot at the top/bottom wall to catch you off guard.
 
-A prediction beam shows where the ball is going (including one wall bounce and the paddle reflection). Restart with `Space` any time.
+A prediction beam shows where each ball is going (including one wall bounce and the paddle reflection). Break shield blocks to reveal powerups: `2x`/`3x`/`4x`/`6x` and `ALL` split the ball(s), `+`/`-` change speed, and `BIG` grows both paddles for 12 seconds. Restart with `Space` any time.
 
 ## Analyzing the demo
 

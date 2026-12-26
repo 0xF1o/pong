@@ -27,6 +27,8 @@ const GATE_GAP_SPEED: f32 = 90.0;
 
 pub const POWERUP_RADIUS: f32 = 36.0;
 const POWERUP_LIFE: f32 = 10.0;
+pub const GROW_BONUS: f32 = 60.0;
+pub const GROW_DURATION: f32 = 12.0;
 const MAX_ACTIVE_POWERUPS: usize = 5;
 const MAX_BALLS: usize = 16;
 const MIN_BALL_SPEED: f32 = 160.0;
@@ -57,6 +59,7 @@ pub enum PowerupType {
     Nova,
     SpeedUp,
     SlowDown,
+    GrowPaddle,
 }
 
 #[derive(Clone)]
@@ -93,6 +96,7 @@ pub struct Game {
     pub blocks: Vec<Block>,
     block_timer: f32,
     pub broken_gate_segments: Vec<(usize, f32)>,
+    pub grow_timer: f32,
     elapsed: f32,
     touch_start: Option<(u64, Vec2, f64)>,
 }
@@ -117,6 +121,7 @@ impl Game {
             blocks: Vec::new(),
             block_timer: 1.5,
             broken_gate_segments: Vec::new(),
+            grow_timer: 0.0,
             elapsed: 0.0,
             touch_start: None,
         };
@@ -166,6 +171,7 @@ impl Game {
         self.blocks = Vec::new();
         self.block_timer = 2.0;
         self.broken_gate_segments = Vec::new();
+        self.grow_timer = 0.0;
         self.elapsed = 0.0;
         self.touch_start = None;
         self.gap_y = HEIGHT / 2.0;
@@ -181,8 +187,13 @@ impl Game {
         }];
     }
 
+    pub fn paddle_h(&self) -> f32 {
+        if self.grow_timer > 0.0 { PADDLE_H + GROW_BONUS } else { PADDLE_H }
+    }
+
     fn step(&mut self, dt: f32) {
         self.elapsed += dt;
+        self.grow_timer = (self.grow_timer - dt).max(0.0);
         self.update_paddles(dt);
         self.update_gate(dt);
         self.update_blocks(dt);
@@ -230,11 +241,12 @@ impl Game {
         }
     }
 
-    fn paddle_y_from_screen_y(screen_y: f32) -> f32 {
+    fn paddle_y_from_screen_y(&self, screen_y: f32) -> f32 {
         let scale = f32::min(screen_width() / WIDTH, screen_height() / HEIGHT);
         let origin_y = (screen_height() - HEIGHT * scale) * 0.5;
         let gy = ((screen_y - origin_y) / scale).clamp(0.0, HEIGHT);
-        (gy - PADDLE_H / 2.0).clamp(0.0, HEIGHT - PADDLE_H)
+        let h = self.paddle_h();
+        (gy - h / 2.0).clamp(0.0, HEIGHT - h)
     }
 
     fn touch_paddle_targets(&self) -> [Option<f32>; 2] {
@@ -250,7 +262,7 @@ impl Game {
                 if !(0.0..=WIDTH).contains(&gx) { continue; }
                 if gx < WIDTH / 2.0 { 0 } else { 1 }
             };
-            targets[side] = Some(Self::paddle_y_from_screen_y(t.position.y));
+            targets[side] = Some(self.paddle_y_from_screen_y(t.position.y));
         }
         targets
     }
@@ -263,7 +275,7 @@ impl Game {
             let touch = self.touch_paddle_targets();
             if let Some(y) = touch[0] { self.left_y = y; }
             else if mouse_delta_position().length_squared() > 0.0 || is_mouse_button_down(MouseButton::Left) {
-                self.left_y = Self::paddle_y_from_screen_y(mouse_position().1);
+                self.left_y = self.paddle_y_from_screen_y(mouse_position().1);
             } else {
                 if is_key_down(KeyCode::W) { self.left_y -= PADDLE_SPEED * dt; }
                 if is_key_down(KeyCode::S) { self.left_y += PADDLE_SPEED * dt; }
@@ -276,7 +288,7 @@ impl Game {
                 if is_key_down(KeyCode::Down) { self.right_y += PADDLE_SPEED * dt; }
             }
         }
-        let max_y = HEIGHT - PADDLE_H;
+        let max_y = HEIGHT - self.paddle_h();
         self.left_y = self.left_y.clamp(0.0, max_y);
         self.right_y = self.right_y.clamp(0.0, max_y);
     }
@@ -298,14 +310,15 @@ impl Game {
         let approaching = best.is_some();
         let speed = if self.demo { DEMO_AI_BASE_SPEED } else { AI_BASE_SPEED }.max(max_vy * 1.05);
 
+        let h = self.paddle_h();
         let desired = if approaching {
             let (_, pred) = best.unwrap();
-            pred - PADDLE_H / 2.0
+            pred - h / 2.0
         } else {
-            HEIGHT / 2.0 - PADDLE_H / 2.0
+            HEIGHT / 2.0 - h / 2.0
         };
 
-        let max_y = HEIGHT - PADDLE_H;
+        let max_y = HEIGHT - h;
         let desired = desired.clamp(0.0, max_y);
         let y = if left { self.left_y } else { self.right_y };
         let diff = desired - y;
@@ -421,9 +434,10 @@ impl Game {
             && pos.x - BALL_R <= LEFT_X + PADDLE_W
             && pos.x + BALL_R >= LEFT_X
             && pos.y + BALL_R >= self.left_y
-            && pos.y - BALL_R <= self.left_y + PADDLE_H
+            && pos.y - BALL_R <= self.left_y + self.paddle_h()
         {
-            let hit = ((pos.y - (self.left_y + PADDLE_H / 2.0)) / (PADDLE_H / 2.0)).clamp(-1.0, 1.0);
+            let h = self.paddle_h();
+            let hit = ((pos.y - (self.left_y + h / 2.0)) / (h / 2.0)).clamp(-1.0, 1.0);
             if let Some(log) = self.logger.as_mut() { log.hit(0, pos.x, pos.y, speed, hit); }
             let dir = self.paddle_return_dir(0, hit, pos);
             vel = dir * (speed * HIT_SPEED_UP).min(MAX_BALL_SPEED);
@@ -432,9 +446,10 @@ impl Game {
             && pos.x + BALL_R >= RIGHT_X
             && pos.x - BALL_R <= RIGHT_X + PADDLE_W
             && pos.y + BALL_R >= self.right_y
-            && pos.y - BALL_R <= self.right_y + PADDLE_H
+            && pos.y - BALL_R <= self.right_y + self.paddle_h()
         {
-            let hit = ((pos.y - (self.right_y + PADDLE_H / 2.0)) / (PADDLE_H / 2.0)).clamp(-1.0, 1.0);
+            let h = self.paddle_h();
+            let hit = ((pos.y - (self.right_y + h / 2.0)) / (h / 2.0)).clamp(-1.0, 1.0);
             if let Some(log) = self.logger.as_mut() { log.hit(1, pos.x, pos.y, speed, hit); }
             let dir = self.paddle_return_dir(1, hit, pos);
             vel = dir * (speed * HIT_SPEED_UP).min(MAX_BALL_SPEED);
@@ -560,6 +575,7 @@ impl Game {
             (PowerupType::Nova, 1),
             (PowerupType::SpeedUp, 1),
             (PowerupType::SlowDown, 1),
+            (PowerupType::GrowPaddle, 2),
         ];
         let total: usize = kinds.iter().map(|(_, w)| w).sum();
         let mut r = rand::gen_range(0, total);
@@ -639,6 +655,10 @@ impl Game {
                         let speed = (ball.vel.length() * 0.6).max(MIN_BALL_SPEED);
                         let v = ball.vel.normalize_or_zero();
                         if v.length() > 0.001 { self.balls.push(Ball { pos: ball.pos, vel: v * speed }); } else { self.balls.push(ball); }
+                    }
+                    PowerupType::GrowPaddle => {
+                        self.grow_timer = GROW_DURATION;
+                        self.balls.push(ball);
                     }
                     PowerupType::Nova => unreachable!(),
                 }
@@ -761,6 +781,20 @@ mod tests {
         game.check_powerups();
         assert_eq!(game.balls.len(), 2, "ball should split into 2");
         assert!(game.powerups.is_empty(), "powerup should be consumed");
+    }
+
+    #[test]
+    fn check_powerups_grow_paddle_keeps_ball_and_grows_both_paddles() {
+        let mut game = Game::new();
+        game.demo = false;
+        game.balls = vec![Ball { pos: vec2(400.0, 300.0), vel: vec2(400.0, 0.0) }];
+        game.powerups = vec![Powerup { x: 400.0, y: 300.0, kind: PowerupType::GrowPaddle, life: 5.0 }];
+        assert_eq!(game.paddle_h(), PADDLE_H);
+        game.check_powerups();
+        assert_eq!(game.balls.len(), 1, "ball should be kept");
+        assert!(game.powerups.is_empty(), "powerup should be consumed");
+        assert_eq!(game.grow_timer, GROW_DURATION);
+        assert_eq!(game.paddle_h(), PADDLE_H + GROW_BONUS);
     }
 
     #[test]

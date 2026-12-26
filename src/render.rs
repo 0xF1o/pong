@@ -1,4 +1,4 @@
-use crate::game::{Game, PowerupType, BALL_R, HEIGHT, LEFT_X, MAX_BOUNCE_ANGLE, PADDLE_H, PADDLE_W, POWERUP_RADIUS, RIGHT_X, WIDTH, WIN_SCORE, GATE_X, GATE_THICK, GATE_GAP_H, SEG_H, SEG_COUNT, BLOCK_R};
+use crate::game::{Ball, Game, PowerupType, BALL_R, HEIGHT, LEFT_X, MAX_BOUNCE_ANGLE, PADDLE_W, POWERUP_RADIUS, RIGHT_X, WIDTH, WIN_SCORE, GATE_X, GATE_THICK, GATE_GAP_H, SEG_H, SEG_COUNT, BLOCK_R};
 use macroquad::prelude::*;
 use std::sync::OnceLock;
 
@@ -64,7 +64,10 @@ fn draw_world(game: &Game) {
 }
 
 fn draw_prediction_beam(game: &Game) {
-    let Some(ball) = game.balls.first() else { return; };
+    for ball in &game.balls { draw_ball_beam(game, ball); }
+}
+
+fn draw_ball_beam(game: &Game, ball: &Ball) {
     let vx = ball.vel.x;
     let vy = ball.vel.y;
     if vx.abs() < 0.01 && vy.abs() < 0.01 { return; }
@@ -86,7 +89,7 @@ fn draw_prediction_beam(game: &Game) {
             let d = (plane - x).abs() / dx.abs();
             let hit_y = y + dy * d;
             let paddle_y = if dx < 0.0 { game.left_y } else { game.right_y };
-            let would_hit = hit_y + BALL_R >= paddle_y && hit_y - BALL_R <= paddle_y + PADDLE_H;
+            let would_hit = hit_y + BALL_R >= paddle_y && hit_y - BALL_R <= paddle_y + game.paddle_h();
             if paddle_bounces_left > 0 && would_hit { d } else { f32::INFINITY }
         } else { f32::INFINITY };
 
@@ -111,7 +114,8 @@ fn draw_prediction_beam(game: &Game) {
         } else if hit_paddle {
             paddle_bounces_left -= 1;
             let paddle_y = if dx < 0.0 { game.left_y } else { game.right_y };
-            let hit = ((end_y - (paddle_y + PADDLE_H / 2.0)) / (PADDLE_H / 2.0)).clamp(-1.0, 1.0);
+            let h = game.paddle_h();
+            let hit = ((end_y - (paddle_y + h / 2.0)) / (h / 2.0)).clamp(-1.0, 1.0);
             if dx < 0.0 {
                 let ang = hit * MAX_BOUNCE_ANGLE;
                 dx = ang.cos();
@@ -136,8 +140,9 @@ fn draw_center_line() {
 }
 
 fn draw_paddles(game: &Game) {
-    draw_rectangle(LEFT_X, game.left_y, PADDLE_W, PADDLE_H, P1_COLOR);
-    draw_rectangle(RIGHT_X, game.right_y, PADDLE_W, PADDLE_H, P2_COLOR);
+    let h = game.paddle_h();
+    draw_rectangle(LEFT_X, game.left_y, PADDLE_W, h, P1_COLOR);
+    draw_rectangle(RIGHT_X, game.right_y, PADDLE_W, h, P2_COLOR);
 }
 
 fn draw_gate(game: &Game) {
@@ -182,6 +187,7 @@ fn powerup_label(kind: PowerupType) -> &'static str {
         PowerupType::Nova => "ALL",
         PowerupType::SpeedUp => "+",
         PowerupType::SlowDown => "-",
+        PowerupType::GrowPaddle => "BIG",
     }
 }
 
@@ -201,6 +207,7 @@ fn draw_powerups(game: &Game) {
             PowerupType::Nova => Color::new(0.55, 0.55, 1.0, 1.0),
             PowerupType::SpeedUp => Color::new(1.0, 0.55, 0.1, 1.0),
             PowerupType::SlowDown => Color::new(0.4, 0.75, 1.0, 1.0),
+            PowerupType::GrowPaddle => Color::new(0.15, 0.95, 0.85, 1.0),
         };
         draw_circle(p.x, p.y, POWERUP_RADIUS, color);
         draw_circle_lines(p.x, p.y, POWERUP_RADIUS, 4.0, WHITE);
@@ -259,6 +266,7 @@ fn draw_texts(game: &Game) {
         draw_centered(controls, HEIGHT - 16.0, 20, 18.0, TEXT_COLOR);
         draw_centered(legend, HEIGHT - 44.0, 16, 16.0, HINT_COLOR);
         if game.ai_right { draw_game_text("AI", WIDTH / 2.0 + 180.0, 62.0, 22, 18.0, P2_COLOR); }
+        if game.grow_timer > 0.0 { draw_game_text("BIG PADDLES", WIDTH / 2.0 - 180.0, 62.0, 20, 16.0, Color::new(0.15, 0.95, 0.85, 1.0)); }
         if let Some(winner) = game.winner {
             let text = if winner == 0 { "PLAYER 1 WINS!" } else { "PLAYER 2 WINS!" };
             draw_centered(text, HEIGHT / 2.0 - 12.0, 42, 32.0, YELLOW);
