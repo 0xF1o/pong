@@ -26,6 +26,7 @@ The web build is single player (the right paddle is always AI), so your finger n
 
 - **Tap or press `SPACE`** to start (demo) / restart.
 - **Drag anywhere on the screen** (e.g. with your right thumb on the right side) to move the left (player) paddle.
+- **Move the mouse** to steer the left paddle on desktop, too.
 
 The demo exits on any tap. The game letterboxes to fit the screen and is meant for landscape play.
 

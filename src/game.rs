@@ -230,22 +230,27 @@ impl Game {
         }
     }
 
-    fn touch_paddle_targets(&self) -> [Option<f32>; 2] {
-        let mut targets = [None, None];
+    fn paddle_y_from_screen_y(screen_y: f32) -> f32 {
         let scale = f32::min(screen_width() / WIDTH, screen_height() / HEIGHT);
         let origin_y = (screen_height() - HEIGHT * scale) * 0.5;
+        let gy = ((screen_y - origin_y) / scale).clamp(0.0, HEIGHT);
+        (gy - PADDLE_H / 2.0).clamp(0.0, HEIGHT - PADDLE_H)
+    }
+
+    fn touch_paddle_targets(&self) -> [Option<f32>; 2] {
+        let mut targets = [None, None];
         for t in touches() {
             if t.phase == TouchPhase::Ended || t.phase == TouchPhase::Cancelled { continue; }
-            let gy = ((t.position.y - origin_y) / scale).clamp(0.0, HEIGHT);
             #[cfg(target_arch = "wasm32")]
             let side = 0; // single player: any touch steers the left paddle, fingers stay off it
             #[cfg(not(target_arch = "wasm32"))]
             let side = {
+                let scale = f32::min(screen_width() / WIDTH, screen_height() / HEIGHT);
                 let gx = (t.position.x - (screen_width() - WIDTH * scale) * 0.5) / scale;
                 if !(0.0..=WIDTH).contains(&gx) { continue; }
                 if gx < WIDTH / 2.0 { 0 } else { 1 }
             };
-            targets[side] = Some((gy - PADDLE_H / 2.0).clamp(0.0, HEIGHT - PADDLE_H));
+            targets[side] = Some(Self::paddle_y_from_screen_y(t.position.y));
         }
         targets
     }
@@ -261,6 +266,8 @@ impl Game {
                 let diff = y - self.left_y;
                 let max_step = PADDLE_SPEED * 1.4 * dt;
                 self.left_y += diff.signum() * max_step.min(diff.abs());
+            } else if mouse_delta_position().length_squared() > 0.0 || is_mouse_button_down(MouseButton::Left) {
+                self.left_y = Self::paddle_y_from_screen_y(mouse_position().1);
             } else {
                 if is_key_down(KeyCode::W) { self.left_y -= PADDLE_SPEED * dt; }
                 if is_key_down(KeyCode::S) { self.left_y += PADDLE_SPEED * dt; }
