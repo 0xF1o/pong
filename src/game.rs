@@ -94,6 +94,7 @@ pub struct Game {
     block_timer: f32,
     pub broken_gate_segments: Vec<(usize, f32)>,
     elapsed: f32,
+    touch_start: Option<(u64, Vec2, f64)>,
 }
 
 impl Game {
@@ -117,6 +118,7 @@ impl Game {
             block_timer: 1.5,
             broken_gate_segments: Vec::new(),
             elapsed: 0.0,
+            touch_start: None,
         };
         game.reset();
         game
@@ -127,6 +129,14 @@ impl Game {
     }
 
     pub fn update(&mut self) {
+        if touches().iter().any(|t| t.phase == TouchPhase::Started) {
+            if self.demo {
+                self.demo = false;
+                self.reset();
+                return;
+            }
+        }
+        self.handle_touch_tap();
         if is_key_pressed(KeyCode::Space) || is_key_pressed(KeyCode::Enter) {
             self.demo = false;
             self.reset();
@@ -156,6 +166,7 @@ impl Game {
         self.block_timer = 2.0;
         self.broken_gate_segments = Vec::new();
         self.elapsed = 0.0;
+        self.touch_start = None;
         self.gap_y = HEIGHT / 2.0;
         self.gap_vy = GATE_GAP_SPEED;
     }
@@ -200,14 +211,63 @@ impl Game {
         }
     }
 
+    fn handle_touch_tap(&mut self) {
+        for t in touches() {
+            if t.phase == TouchPhase::Started {
+                self.touch_start = Some((t.id, t.position, get_time()));
+            }
+            if t.phase == TouchPhase::Ended || t.phase == TouchPhase::Cancelled {
+                if let Some((id, start_pos, start_time)) = self.touch_start.take() {
+                    if id == t.id && get_time() - start_time < 0.35 && (t.position - start_pos).length() < 40.0 {
+                        if self.demo || self.winner.is_some() {
+                            self.demo = false;
+                            self.reset();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn touch_paddle_targets(&self) -> [Option<f32>; 2] {
+        let mut targets = [None, None];
+        let scale = f32::min(screen_width() / WIDTH, screen_height() / HEIGHT);
+        let dest_w = WIDTH * scale;
+        let dest_h = HEIGHT * scale;
+        let origin_x = (screen_width() - dest_w) * 0.5;
+        let origin_y = (screen_height() - dest_h) * 0.5;
+        for t in touches() {
+            if t.phase == TouchPhase::Ended || t.phase == TouchPhase::Cancelled { continue; }
+            let gx = (t.position.x - origin_x) / scale;
+            let gy = (t.position.y - origin_y) / scale;
+            if gx < 0.0 || gx > WIDTH || gy < 0.0 || gy > HEIGHT { continue; }
+            let side = if gx < WIDTH / 2.0 { 0 } else { 1 };
+            targets[side] = Some((gy - PADDLE_H / 2.0).clamp(0.0, HEIGHT - PADDLE_H));
+        }
+        targets
+    }
+
     fn update_paddles(&mut self, dt: f32) {
         if self.demo {
             self.update_ai(0, dt, 1.0);
             self.update_ai(1, dt, 1.0);
         } else {
-            if is_key_down(KeyCode::W) { self.left_y -= PADDLE_SPEED * dt; }
-            if is_key_down(KeyCode::S) { self.left_y += PADDLE_SPEED * dt; }
-            if self.ai_right {
+            let touch = self.touch_paddle_targets();
+            if let Some(y) = touch[0] {
+                // smooth follow of a finger drag (left half of the screen)
+                let diff = y - self.left_y;
+                let max_step = PADDLE_SPEED * 1.4 * dt;
+                self.left_y += diff.signum() * max_step.min(diff.abs());
+            } else {
+                if is_key_down(KeyCode::W) { self.left_y -= PADDLE_SPEED * dt; }
+                if is_key_down(KeyCode::S) { self.left_y += PADDLE_SPEED * dt; }
+            }
+            if let Some(y) = touch[1] {
+                // right paddle follows a right-half finger (2-player on one phone)
+                let diff = y - self.right_y;
+                let max_step = PADDLE_SPEED * 1.4 * dt;
+                self.right_y += diff.signum() * max_step.min(diff.abs());
+            } else if self.ai_right {
                 self.update_ai(1, dt, 5.0);
             } else {
                 if is_key_down(KeyCode::Up) { self.right_y -= PADDLE_SPEED * dt; }

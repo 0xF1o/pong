@@ -225,7 +225,7 @@ fn draw_powerups(game: &Game) {
 
 fn draw_hud(game: &Game) {
     draw_centered(
-        "P1: W/S      P2: UP/DOWN      [A] AI: on/off      [P] pause      [SPACE] restart",
+        "P1: drag left half (or W/S)      P2: drag right half (or UP/DOWN)      [A] AI      [P] pause      [SPACE] restart",
         HEIGHT - 18.0, 15, GRAY,
     );
     if game.ai_right { draw_centered("AI", 96.0, 18, P2_COLOR); }
@@ -235,14 +235,14 @@ fn draw_hud(game: &Game) {
 fn draw_demo_overlay() {
     draw_rectangle(0.0, 0.0, WIDTH, HEIGHT, Color::new(0.0, 0.0, 0.0, 0.35));
     draw_centered("DEMO", HEIGHT / 2.0 - 20.0, 64, YELLOW);
-    draw_centered("Press SPACE or ENTER to start", HEIGHT / 2.0 + 42.0, 22, WHITE);
+    draw_centered("Tap or SPACE to start", HEIGHT / 2.0 + 42.0, 22, WHITE);
 }
 
 fn draw_winner(winner: usize) {
     draw_rectangle(0.0, HEIGHT / 2.0 - 95.0, WIDTH, 190.0, Color::new(0.0, 0.0, 0.0, 0.72));
     let text = if winner == 0 { "PLAYER 1 WINS!" } else { "PLAYER 2 WINS!" };
     draw_centered(text, HEIGHT / 2.0 - 12.0, 40, YELLOW);
-    draw_centered("Press SPACE to play again", HEIGHT / 2.0 + 40.0, 20, WHITE);
+    draw_centered("Tap or SPACE to play again", HEIGHT / 2.0 + 40.0, 20, WHITE);
 }
 
 fn draw_centered(text: &str, y: f32, size: u16, color: Color) {
