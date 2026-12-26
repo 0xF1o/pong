@@ -262,7 +262,7 @@ impl Game {
         else if self.gap_y > max { self.gap_y = max; self.gap_vy = -self.gap_vy.abs(); }
     }
 
-    fn resolve_gate(&mut self, pos: &mut Vec2, _vel: &mut Vec2) {
+    fn resolve_gate(&mut self, pos: &mut Vec2, vel: &mut Vec2) {
         let now = self.elapsed;
         self.broken_gate_segments.retain(|&(_, respawn)| respawn > now);
         let half = GATE_GAP_H / 2.0;
@@ -285,7 +285,30 @@ impl Game {
             let dy = pos.y - cy;
             let dist_sq = dx * dx + dy * dy;
             if dist_sq >= BALL_R * BALL_R { continue; }
-            // hit — smashes the segment; the ball passes through
+            let dist = dist_sq.sqrt();
+            if dist > 0.0001 {
+                let nx = dx / dist;
+                let ny = dy / dist;
+                let dot = vel.x * nx + vel.y * ny;
+                if dot < 0.0 {
+                    vel.x -= 2.0 * dot * nx;
+                    vel.y -= 2.0 * dot * ny;
+                }
+                let overlap = BALL_R - dist;
+                pos.x += nx * overlap;
+                pos.y += ny * overlap;
+            } else {
+                let pen_left = pos.x - gx0;
+                let pen_right = gx1 - pos.x;
+                let pen_top = pos.y - y0;
+                let pen_bottom = y1 - pos.y;
+                let min_pen = pen_left.min(pen_right).min(pen_top).min(pen_bottom);
+                if min_pen == pen_left { pos.x = gx0 - BALL_R; vel.x = -vel.x.abs(); }
+                else if min_pen == pen_right { pos.x = gx1 + BALL_R; vel.x = vel.x.abs(); }
+                else if min_pen == pen_top { pos.y = y0 - BALL_R; vel.y = -vel.y.abs(); }
+                else { pos.y = y1 + BALL_R; vel.y = vel.y.abs(); }
+            }
+            // break the segment — the ball bounces back off the wreckage
             self.broken_gate_segments.push((i, now + GATE_RESPAWN_TIME));
         }
     }
@@ -724,13 +747,13 @@ mod tests {
     }
 
     #[test]
-    fn gate_smashes_segment_on_hit() {
+    fn gate_bounces_and_breaks_segment_on_hit() {
         let mut game = Game::new();
         game.gap_y = 300.0; // gap spans [225, 375]
         let mut pos = vec2(GATE_X - 14.0, 100.0); // left of gate, top segment
         let mut vel = vec2(100.0, 0.0);
         game.resolve_gate(&mut pos, &mut vel);
-        assert!(vel.x > 0.0, "ball should pass through the broken segment");
+        assert!(vel.x < 0.0, "ball should bounce back off the broken segment");
         assert!(!game.broken_gate_segments.is_empty(), "segment should be broken");
     }
 
