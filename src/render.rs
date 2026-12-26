@@ -7,6 +7,8 @@ const DIM_LINE: Color = Color::new(0.35, 0.4, 0.55, 0.8);
 const P1_COLOR: Color = Color::new(0.40, 0.75, 1.00, 1.0);
 const P2_COLOR: Color = Color::new(1.00, 0.63, 0.00, 1.0);
 const GATE_COLOR: Color = Color::new(0.30, 0.80, 0.85, 1.0);
+const TEXT_COLOR: Color = Color::new(0.90, 0.94, 1.0, 1.0);
+const HINT_COLOR: Color = Color::new(0.78, 0.95, 0.78, 1.0);
 
 fn virtual_surface() -> &'static RenderTarget {
     static SURFACE: OnceLock<RenderTarget> = OnceLock::new();
@@ -40,24 +42,24 @@ pub fn draw(game: &Game) {
             ..Default::default()
         },
     );
+    draw_texts(game);
 }
 
 fn draw_world(game: &Game) {
     clear_background(NAVY);
     draw_center_line();
     draw_prediction_beam(game);
-    draw_score(game);
     draw_paddles(game);
     draw_gate(game);
     draw_blocks(game);
     draw_powerups(game);
     draw_balls(game);
     if game.demo {
-        draw_demo_overlay();
+        draw_rectangle(0.0, 0.0, WIDTH, HEIGHT, Color::new(0.0, 0.0, 0.0, 0.35));
     } else {
-        draw_hud(game);
-        if let Some(winner) = game.winner { draw_winner(winner); }
-        if game.paused { draw_centered("PAUSED", HEIGHT / 2.0 - 8.0, 44, YELLOW); }
+        if game.winner.is_some() {
+            draw_rectangle(0.0, HEIGHT / 2.0 - 95.0, WIDTH, 190.0, Color::new(0.0, 0.0, 0.0, 0.72));
+        }
     }
 }
 
@@ -133,18 +135,6 @@ fn draw_center_line() {
     }
 }
 
-fn draw_score(game: &Game) {
-    let left = game.score[0].to_string();
-    let right = game.score[1].to_string();
-    let dims_l = measure_text(&left, None, 48, 1.0);
-    let dims_r = measure_text(&right, None, 48, 1.0);
-    draw_text(&left, WIDTH / 2.0 - 110.0 - dims_l.width / 2.0, 62.0, 48.0, WHITE);
-    draw_text(&right, WIDTH / 2.0 + 110.0 - dims_r.width / 2.0, 62.0, 48.0, WHITE);
-    if !game.demo && game.winner.is_none() && (game.score[0] >= WIN_SCORE || game.score[1] >= WIN_SCORE) {
-        draw_centered("OVERTIME", 92.0, 22, YELLOW);
-    }
-}
-
 fn draw_paddles(game: &Game) {
     draw_rectangle(LEFT_X, game.left_y, PADDLE_W, PADDLE_H, P1_COLOR);
     draw_rectangle(RIGHT_X, game.right_y, PADDLE_W, PADDLE_H, P2_COLOR);
@@ -180,9 +170,6 @@ fn draw_blocks(game: &Game) {
     for b in &game.blocks {
         draw_circle(b.x, b.y, BLOCK_R, Color::new(0.35, 0.28, 0.55, 0.9));
         draw_circle_lines(b.x, b.y, BLOCK_R, 4.0, Color::new(0.95, 0.75, 0.30, 1.0));
-        let label = powerup_label(b.kind);
-        let dims = measure_text(label, None, 26, 1.0);
-        draw_text(label, b.x - dims.width / 2.0, b.y + 9.0, 26.0, WHITE);
     }
 }
 
@@ -215,38 +202,71 @@ fn draw_powerups(game: &Game) {
             PowerupType::SpeedUp => Color::new(1.0, 0.55, 0.1, 1.0),
             PowerupType::SlowDown => Color::new(0.4, 0.75, 1.0, 1.0),
         };
-        let label = powerup_label(p.kind);
         draw_circle(p.x, p.y, POWERUP_RADIUS, color);
         draw_circle_lines(p.x, p.y, POWERUP_RADIUS, 4.0, WHITE);
-        let dims = measure_text(label, None, 28, 1.0);
-        draw_text(label, p.x - dims.width / 2.0, p.y + 9.0, 28.0, WHITE);
     }
 }
 
-fn draw_hud(game: &Game) {
-    #[cfg(target_arch = "wasm32")]
-    let controls = "P1: drag anywhere or move mouse (or W/S)      P2: AI      [P] pause      [SPACE] restart";
-    #[cfg(not(target_arch = "wasm32"))]
-    let controls = "P1: drag left half or mouse (or W/S)      P2: drag right half (or UP/DOWN)      [A] AI      [P] pause      [SPACE] restart";
-    draw_centered(controls, HEIGHT - 18.0, 15, GRAY);
-    if game.ai_right { draw_centered("AI", 96.0, 18, P2_COLOR); }
-    draw_centered("Break blocks to reveal powerups     2x 3x 4x 6x split     NOVA     + speed     - slow     gate segments breakable", HEIGHT - 38.0, 12, Color::new(0.7, 0.85, 0.7, 1.0));
+// Text is drawn on the default camera after the letterboxed world blit so it stays
+// crisp and at a legible pixel size even when the game is scaled down on a phone.
+fn draw_game_text(text: &str, gx: f32, gy: f32, size: u16, min_px: f32, color: Color) {
+    let scale = f32::min(screen_width() / WIDTH, screen_height() / HEIGHT);
+    let ox = (screen_width() - WIDTH * scale) * 0.5;
+    let oy = (screen_height() - HEIGHT * scale) * 0.5;
+    let mut px = (size as f32 * scale).max(min_px);
+    let max_w = WIDTH * scale * 0.96;
+    let mut dims = measure_text(text, None, px as u16, 1.0);
+    if dims.width > max_w { px *= max_w / dims.width; dims = measure_text(text, None, px as u16, 1.0); }
+    px = px as u16 as f32;
+    draw_text(text, ox + gx * scale - dims.width * 0.5, oy + gy * scale, px, color);
 }
 
-fn draw_demo_overlay() {
-    draw_rectangle(0.0, 0.0, WIDTH, HEIGHT, Color::new(0.0, 0.0, 0.0, 0.35));
-    draw_centered("DEMO", HEIGHT / 2.0 - 20.0, 64, YELLOW);
-    draw_centered("Tap or SPACE to start", HEIGHT / 2.0 + 42.0, 22, WHITE);
+fn draw_centered(text: &str, y: f32, size: u16, min_px: f32, color: Color) {
+    draw_game_text(text, WIDTH / 2.0, y, size, min_px, color);
 }
 
-fn draw_winner(winner: usize) {
-    draw_rectangle(0.0, HEIGHT / 2.0 - 95.0, WIDTH, 190.0, Color::new(0.0, 0.0, 0.0, 0.72));
-    let text = if winner == 0 { "PLAYER 1 WINS!" } else { "PLAYER 2 WINS!" };
-    draw_centered(text, HEIGHT / 2.0 - 12.0, 40, YELLOW);
-    draw_centered("Tap or SPACE to play again", HEIGHT / 2.0 + 40.0, 20, WHITE);
-}
-
-fn draw_centered(text: &str, y: f32, size: u16, color: Color) {
-    let dims = measure_text(text, None, size, 1.0);
-    draw_text(text, (WIDTH - dims.width) / 2.0, y, size as f32, color);
+fn draw_texts(game: &Game) {
+    let left = game.score[0].to_string();
+    let right = game.score[1].to_string();
+    draw_game_text(&left, WIDTH / 2.0 - 110.0, 62.0, 48, 36.0, TEXT_COLOR);
+    draw_game_text(&right, WIDTH / 2.0 + 110.0, 62.0, 48, 36.0, TEXT_COLOR);
+    for b in &game.blocks {
+        draw_game_text(powerup_label(b.kind), b.x, b.y + 9.0, 28, 22.0, WHITE);
+    }
+    for p in &game.powerups {
+        draw_game_text(powerup_label(p.kind), p.x, p.y + 9.0, 30, 24.0, WHITE);
+    }
+    if !game.demo && game.winner.is_none() && (game.score[0] >= WIN_SCORE || game.score[1] >= WIN_SCORE) {
+        draw_centered("OVERTIME", 92.0, 26, 20.0, YELLOW);
+    }
+    if game.demo {
+        draw_centered("DEMO", HEIGHT / 2.0 - 20.0, 64, 48.0, YELLOW);
+        #[cfg(target_arch = "wasm32")]
+        draw_centered("Tap to start", HEIGHT / 2.0 + 42.0, 28, 22.0, WHITE);
+        #[cfg(not(target_arch = "wasm32"))]
+        draw_centered("Tap or SPACE to start", HEIGHT / 2.0 + 42.0, 28, 22.0, WHITE);
+    } else {
+        #[cfg(target_arch = "wasm32")]
+        let (controls, legend) = (
+            "Drag anywhere to steer P1      P2: AI",
+            "Break blocks: 2x 3x 4x 6x   NOVA   +spd   -slow",
+        );
+        #[cfg(not(target_arch = "wasm32"))]
+        let (controls, legend) = (
+            "P1: drag left half or mouse (or W/S)      P2: drag right half (or UP/DOWN)      [A] AI      [P] pause      [SPACE] restart",
+            "Break blocks to reveal powerups   2x 3x 4x 6x split   NOVA   + speed   - slow   gate breaks",
+        );
+        draw_centered(controls, HEIGHT - 16.0, 20, 18.0, TEXT_COLOR);
+        draw_centered(legend, HEIGHT - 44.0, 16, 16.0, HINT_COLOR);
+        if game.ai_right { draw_game_text("AI", WIDTH / 2.0 + 180.0, 62.0, 22, 18.0, P2_COLOR); }
+        if let Some(winner) = game.winner {
+            let text = if winner == 0 { "PLAYER 1 WINS!" } else { "PLAYER 2 WINS!" };
+            draw_centered(text, HEIGHT / 2.0 - 12.0, 42, 32.0, YELLOW);
+            #[cfg(target_arch = "wasm32")]
+            draw_centered("Tap to play again", HEIGHT / 2.0 + 40.0, 26, 22.0, WHITE);
+            #[cfg(not(target_arch = "wasm32"))]
+            draw_centered("Tap or SPACE to play again", HEIGHT / 2.0 + 40.0, 26, 22.0, WHITE);
+        }
+        if game.paused { draw_centered("PAUSED", HEIGHT / 2.0 - 8.0, 46, 34.0, YELLOW); }
+    }
 }
