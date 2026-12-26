@@ -1,3 +1,4 @@
 /target
+/temp
 demo_log.csv
 web/pong.wasm
