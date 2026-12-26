@@ -178,12 +178,11 @@ fn draw_gate(game: &Game) {
 
 fn draw_blocks(game: &Game) {
     for b in &game.blocks {
-        let half = BLOCK_R;
-        draw_rectangle(b.x - half, b.y - half, BLOCK_R * 2.0, BLOCK_R * 2.0, Color::new(0.35, 0.28, 0.55, 0.9));
-        draw_rectangle_lines(b.x - half, b.y - half, BLOCK_R * 2.0, BLOCK_R * 2.0, 3.0, Color::new(0.95, 0.75, 0.30, 1.0));
+        draw_circle(b.x, b.y, BLOCK_R, Color::new(0.35, 0.28, 0.55, 0.9));
+        draw_circle_lines(b.x, b.y, BLOCK_R, 4.0, Color::new(0.95, 0.75, 0.30, 1.0));
         let label = powerup_label(b.kind);
-        let dims = measure_text(label, None, 14, 1.0);
-        draw_text(label, b.x - dims.width / 2.0, b.y + 5.0, 14.0, WHITE);
+        let dims = measure_text(label, None, 26, 1.0);
+        draw_text(label, b.x - dims.width / 2.0, b.y + 9.0, 26.0, WHITE);
     }
 }
 
@@ -218,9 +217,9 @@ fn draw_powerups(game: &Game) {
         };
         let label = powerup_label(p.kind);
         draw_circle(p.x, p.y, POWERUP_RADIUS, color);
-        draw_circle_lines(p.x, p.y, POWERUP_RADIUS, 2.0, WHITE);
-        let dims = measure_text(label, None, 16, 1.0);
-        draw_text(label, p.x - dims.width / 2.0, p.y + 5.0, 16.0, WHITE);
+        draw_circle_lines(p.x, p.y, POWERUP_RADIUS, 4.0, WHITE);
+        let dims = measure_text(label, None, 28, 1.0);
+        draw_text(label, p.x - dims.width / 2.0, p.y + 9.0, 28.0, WHITE);
     }
 }
 

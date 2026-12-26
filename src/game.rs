@@ -25,12 +25,12 @@ pub const GATE_THICK: f32 = 22.0;
 pub const GATE_GAP_H: f32 = 150.0;
 const GATE_GAP_SPEED: f32 = 90.0;
 
-pub const POWERUP_RADIUS: f32 = 18.0;
+pub const POWERUP_RADIUS: f32 = 36.0;
 const POWERUP_LIFE: f32 = 10.0;
 const MAX_ACTIVE_POWERUPS: usize = 5;
 const MAX_BALLS: usize = 16;
 const MIN_BALL_SPEED: f32 = 160.0;
-pub const BLOCK_R: f32 = 17.0;
+pub const BLOCK_R: f32 = 34.0;
 const BLOCK_LIFE: f32 = 16.0;
 const BLOCK_SPAWN_MIN: f32 = 4.0;
 const BLOCK_SPAWN_MAX: f32 = 7.0;
